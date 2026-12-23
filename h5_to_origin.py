@@ -115,12 +115,19 @@ def prepare_sheet(origin, book_name: str, sheet_name: str, first: bool):
 
 
 def fill_sheet(origin, worksheet_path: str, energy, tey, tfy, filename: str):
-    # Origin PutWorksheet takes a worksheet path, 2-D/vector data and zero-based
-    # row/column coordinates. Each sheet gets exactly three columns.
-    origin.PutWorksheet(worksheet_path, [float(v) for v in energy], 0, 0)
-    origin.PutWorksheet(worksheet_path, [float(v) for v in tey], 0, 1)
-    origin.PutWorksheet(worksheet_path, [float(v) for v in tfy], 0, 2)
+    """Write all three columns in one 2D COM call and verify the result."""
+    data = [
+        [float(energy[i]), float(tey[i]), float(tfy[i])]
+        for i in range(len(energy))
+    ]
+    ok = origin.PutWorksheet(worksheet_path, data, 0, 0)
+    if ok is False:
+        raise RuntimeError(
+            f"Origin отказался записывать данные в лист {worksheet_path}. "
+            "PutWorksheet вернул False."
+        )
 
+    # Set column labels and designations after the data are present.
     labels = ["Energy (eV)", "TEY Current (A)", "TFY Total counts"]
     execute(origin, f'win -a {worksheet_path};')
     for col, label in enumerate(labels, start=1):
@@ -133,13 +140,13 @@ def create_line_graph(origin, worksheet_path: str, graph_name: str, y_col: int):
     """Create one independent line graph using column A as X and B or C as Y."""
     graph_page = origin.CreatePage(3, graph_name, "line")
     wks = origin.FindWorksheet(worksheet_path)
-    gp = origin.FindGraphPage(graph_page)
+    gp = origin.FindGraphLayer(graph_page)
     if wks is None:
         raise RuntimeError(f"Origin не вернул worksheet COM object: {worksheet_path}")
     if gp is None:
-        raise RuntimeError(f"Origin не вернул graph COM object: {graph_page}")
+        raise RuntimeError(f"Origin не вернул graph layer COM object: {graph_page}")
 
-    layer = gp.Layers(0)
+    layer = gp
     data_range = wks.NewDataRange
     data_range.Add("X", wks, 0, 0, -1, 0)       # Column A: Energy
     data_range.Add("Y", wks, 0, y_col, -1, y_col)  # B or C: intensity
