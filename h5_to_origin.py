@@ -111,44 +111,83 @@ def prepare_sheet(origin, book_name: str, sheet_name: str, first: bool):
         execute(origin, f'win -a {book_name}; wks.name$="{sheet_name}";')
     else:
         execute(origin, f'win -a {book_name}; newsheet name:={sheet_name} cols:=3;')
-    return f"[{book_name}]{sheet_name}"
+    worksheet_path = f"[{book_name}]{sheet_name}"
+    wks = origin.FindWorksheet(worksheet_path)
+    if wks is None:
+        raise RuntimeError(f"Origin создал лист, но не вернул его объект: {worksheet_path}")
+    try:
+        wks.Activate()
+        wks.Cols = 3
+    except Exception:
+        pass
+    return worksheet_path
 
 
-def fill_sheet(origin, worksheet_path: str, energy, tey, tfy, filename: str):
-    """Write all three columns in one 2D COM call and verify the result."""
-    data = [
-        [float(energy[i]), float(tey[i]), float(tfy[i])]
-        for i in range(len(energy))
-    ]
-    ok = origin.PutWorksheet(worksheet_path, data, 0, 0)
-    if ok is False:
-        raise RuntimeError(
-            f"Origin отказался записывать данные в лист {worksheet_path}. "
-            "PutWorksheet вернул False."
-        )
+def fill_sheet(origin, book_name: str, worksheet_path: str, energy, tey, tfy, filename: str):
+    """Write three 1-D columns using the same COM pattern as the earlier working version."""
+    wks = origin.FindWorksheet(worksheet_path)
+    if wks is None:
+        raise RuntimeError(f"Не найден лист Origin: {worksheet_path}")
 
-    # Set column labels and designations after the data are present.
+    # Make the target sheet active, then use the v1-style PutWorksheet(book, vector, row, col).
+    try:
+        wks.Activate()
+    except Exception:
+        execute(origin, f'win -a {book_name};')
+        execute(origin, f'page.active = {wks.Index + 1};')
+
+    try:
+        wks.Cols = 3
+    except Exception:
+        pass
+
+    columns = [energy, tey, tfy]
+    for col, values in enumerate(columns):
+        ok = origin.PutWorksheet(book_name, [float(v) for v in values], 0, col)
+        if ok is False:
+            raise RuntimeError(
+                f"Origin не записал колонку {col + 1} в лист {worksheet_path}. "
+                "PutWorksheet вернул False."
+            )
+
+    # Reacquire the worksheet in case Origin changed the active sheet during transfer.
+    wks = origin.FindWorksheet(worksheet_path)
+    if wks is None:
+        raise RuntimeError(f"После записи не найден лист Origin: {worksheet_path}")
+    try:
+        wks.Cols = 3
+    except Exception:
+        pass
+
     labels = ["Energy (eV)", "TEY Current (A)", "TFY Total counts"]
-    execute(origin, f'win -a {worksheet_path};')
-    for col, label in enumerate(labels, start=1):
-        safe = label.replace('"', "'")
-        execute(origin, f'col({col})[L]$="{safe}";')
-    execute(origin, 'wks.col1.type=4; wks.col2.type=1; wks.col3.type=1;')
+    try:
+        for i, label in enumerate(labels):
+            wks.Columns(i).LongName = label
+    except Exception:
+        # Keep the data even if column LongName labels are unsupported in this Origin build.
+        pass
+    try:
+        wks.Columns(0).Type = 4  # X
+        wks.Columns(1).Type = 1  # Y
+        wks.Columns(2).Type = 1  # Y
+    except Exception:
+        execute(origin, f'win -a {worksheet_path};')
+        execute(origin, 'wks.col1.type=4; wks.col2.type=1; wks.col3.type=1;')
 
 
 def create_line_graph(origin, worksheet_path: str, graph_name: str, y_col: int):
     """Create one independent line graph using column A as X and B or C as Y."""
     graph_page = origin.CreatePage(3, graph_name, "line")
     wks = origin.FindWorksheet(worksheet_path)
-    gp = origin.FindGraphLayer(graph_page)
+    layer = origin.FindGraphLayer(graph_page)
     if wks is None:
         raise RuntimeError(f"Origin не вернул worksheet COM object: {worksheet_path}")
-    if gp is None:
+    if layer is None:
         raise RuntimeError(f"Origin не вернул graph layer COM object: {graph_page}")
 
-    layer = gp
-    data_range = wks.NewDataRange
-    data_range.Add("X", wks, 0, 0, -1, 0)       # Column A: Energy
+    # NewDataRange is a COM method, so it must be invoked.
+    data_range = wks.NewDataRange()
+    data_range.Add("X", wks, 0, 0, -1, 0)          # Column A: Energy
     data_range.Add("Y", wks, 0, y_col, -1, y_col)  # B or C: intensity
     layer.DataPlots.Add(data_range, 200)  # 200 = line plot
     return graph_page
@@ -161,7 +200,7 @@ def transfer_files(origin, files_data, log):
     for index, (path, energy, tey, tfy) in enumerate(files_data):
         sheet_name = unique_sheet_name(path.stem, used_sheets)
         worksheet_path = prepare_sheet(origin, book_name, sheet_name, index == 0)
-        fill_sheet(origin, worksheet_path, energy, tey, tfy, path.name)
+        fill_sheet(origin, book_name, worksheet_path, energy, tey, tfy, path.name)
         log(f"  Лист создан: {sheet_name} (3 колонки, {len(energy)} точек)")
 
         graph_tey = safe_origin_name("TEY_" + path.stem, 24)
