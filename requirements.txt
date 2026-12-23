@@ -1,4 +1,4 @@
-h5py>=3.10
-numpy>=1.26
-pywin32>=306
-pyinstaller>=6.3
+h5py
+numpy
+pywin32
+pyinstaller
