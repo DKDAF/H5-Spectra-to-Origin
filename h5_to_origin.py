@@ -131,44 +131,35 @@ def write_three_columns(origin, worksheet_full_name, energy, tey, tfy):
     put_column(origin, worksheet_full_name, tfy, 2)
 
 
-def transfer_many_sheets(origin, files_data, book_title):
-    """One workbook; each input file gets its own three-column worksheet."""
-    book_name = origin.CreatePage(2, clean_book_name(book_title), "origin")
-    if not book_name:
-        raise RuntimeError("Origin не смог создать общую книгу.")
+def transfer_many_sheets(origin, files_data, book_title, log):
+    """First mode: one Origin project, one workbook per H5, no graphs.
 
-    used_names = set()
-    for index, (path, energy, tey, tfy) in enumerate(files_data):
-        desired = clean_sheet_name(path.stem)
-        sheet_name = desired
-        suffix = 2
-        while sheet_name.casefold() in used_names:
-            tail = f"_{suffix}"
-            sheet_name = desired[:31-len(tail)] + tail
-            suffix += 1
-        used_names.add(sheet_name.casefold())
+    Reuses the original working transfer pattern: CreatePage + PutWorksheet
+    with the workbook name and one-dimensional arrays. Each new workbook's
+    default first worksheet is renamed to the H5 filename.
+    """
+    created = []
+    for path, energy, tey, tfy in files_data:
+        book_name = origin.CreatePage(2, clean_book_name(path.stem), "origin")
+        if not book_name:
+            raise RuntimeError(f"Не удалось создать книгу для {path.name}")
 
-        if index == 0:
-            # CreatePage already made Sheet1. Rename and explicitly activate it.
-            command = (
-                f'win -a {book_name}; page.active=1; '
-                f'wks.name$="{lt_quote(sheet_name)}"; '
-                f'page.active$="{lt_quote(sheet_name)}";'
-            )
-        else:
-            # Add the sheet to the active workbook and make it active.
-            command = (
-                f'win -a {book_name}; '
-                f'newsheet name:="{lt_quote(sheet_name)}" '
-                f'cols:=3 active:=1 use:=0;'
-            )
-        execute_labtalk(origin, command)
+        sheet_name = clean_sheet_name(path.stem)
+        origin.LT_execute(
+            f'win -a {book_name}; wks.name$="{lt_quote(sheet_name)}";'
+        )
 
-        # IMPORTANT: keep the original first-version PutWorksheet convention.
-        # It takes the workbook name, and writes into its currently active sheet.
-        # Passing "[Book]Sheet" here makes Origin return False in this setup.
-        write_three_columns(origin, book_name, energy, tey, tfy)
-    return book_name
+        # Exactly the original separate-book mode's PutWorksheet convention.
+        put_column(origin, book_name, energy, 0)
+        put_column(origin, book_name, tey, 1)
+        put_column(origin, book_name, tfy, 2)
+        set_column_labels(
+            origin, book_name,
+            ["Energy (eV)", "TEY Current (A)", "TFY Total counts"]
+        )
+        created.append(book_name)
+        log(f"Создана книга {book_name}; лист {sheet_name}: 3 столбца")
+    return created
 
 
 def transfer_separate_projects(origin, files_data, output_folder, log):
@@ -234,7 +225,7 @@ class App(tk.Tk):
         ttk.Label(root, text="Режим импорта:", font=("Segoe UI", 10, "bold")).pack(anchor="w")
         ttk.Radiobutton(
             root,
-            text="Одна книга Origin — каждый H5 на отдельном Sheet (3 колонки)",
+            text="Один проект Origin — отдельная книга для каждого H5 (3 колонки, без графиков)",
             variable=self.mode, value="one"
         ).pack(anchor="w", pady=4)
         ttk.Radiobutton(
@@ -323,13 +314,13 @@ class App(tk.Tk):
             if self.mode.get() == "one":
                 if origin.NewProject() is False:
                     raise RuntimeError("Origin не смог создать новый проект.")
-                book = transfer_many_sheets(origin, good, "H5_Spectra_All")
-                self.write_log(f"Создана книга: {book}")
-                self.status.set(f"Готово. Листов создано: {len(good)}")
+                books = transfer_many_sheets(origin, good, "H5_Spectra_All", self.write_log)
+                self.status.set(f"Готово. Книг создано: {len(books)}")
                 messagebox.showinfo(
                     APP_TITLE,
-                    f"Импорт завершён.\nФайлов/листов: {len(good)}\n"
-                    "На каждом листе записано по три столбца."
+                    f"Импорт завершён.\nФайлов/книг создано: {len(books)}\n"
+                    "В каждой книге первый лист назван именем H5-файла; три столбца.\n"
+                    "Графики не создавались."
                 )
             else:
                 saved = transfer_separate_projects(
