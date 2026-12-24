@@ -149,20 +149,25 @@ def transfer_many_sheets(origin, files_data, book_title):
         used_names.add(sheet_name.casefold())
 
         if index == 0:
-            # CreatePage has already created Sheet1. Rename that first sheet.
+            # CreatePage already made Sheet1. Rename and explicitly activate it.
             command = (
                 f'win -a {book_name}; page.active=1; '
-                f'wks.name$="{lt_quote(sheet_name)}";'
+                f'wks.name$="{lt_quote(sheet_name)}"; '
+                f'page.active$="{lt_quote(sheet_name)}";'
             )
         else:
+            # Add the sheet to the active workbook and make it active.
             command = (
                 f'win -a {book_name}; '
-                f'newsheet name:="{lt_quote(sheet_name)}" cols:=3;'
+                f'newsheet name:="{lt_quote(sheet_name)}" '
+                f'cols:=3 active:=1 use:=0;'
             )
         execute_labtalk(origin, command)
 
-        full_sheet = f"[{book_name}]{sheet_name}"
-        write_three_columns(origin, full_sheet, energy, tey, tfy)
+        # IMPORTANT: keep the original first-version PutWorksheet convention.
+        # It takes the workbook name, and writes into its currently active sheet.
+        # Passing "[Book]Sheet" here makes Origin return False in this setup.
+        write_three_columns(origin, book_name, energy, tey, tfy)
     return book_name
 
 
