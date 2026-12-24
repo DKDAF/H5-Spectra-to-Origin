@@ -145,18 +145,24 @@ def transfer_many_sheets(origin, files_data, book_title, log):
             raise RuntimeError(f"Не удалось создать книгу для {path.name}")
 
         sheet_name = clean_sheet_name(path.stem)
-        origin.LT_execute(
-            f'win -a {book_name}; wks.name$="{lt_quote(sheet_name)}";'
-        )
 
-        # Exactly the original separate-book mode's PutWorksheet convention.
+        # Rename Sheet1 through the COM Execute method. If renaming fails,
+        # continue importing the data instead of aborting this mode.
+        try:
+            execute_labtalk(
+                origin,
+                f'win -a {book_name}; wks.name$="{lt_quote(sheet_name)}";'
+            )
+            log(f"Лист переименован: {sheet_name}")
+        except Exception as rename_error:
+            log(f"ПРЕДУПРЕЖДЕНИЕ: не удалось переименовать Sheet1 в {sheet_name}: {rename_error}")
+
+        # Same working pattern as the source's second radio mode:
+        # CreatePage + PutWorksheet(book_name, 1D vector, row=0, column).
+        # Exactly three columns. No graphs or additional LabTalk operations.
         put_column(origin, book_name, energy, 0)
         put_column(origin, book_name, tey, 1)
         put_column(origin, book_name, tfy, 2)
-        set_column_labels(
-            origin, book_name,
-            ["Energy (eV)", "TEY Current (A)", "TFY Total counts"]
-        )
         created.append(book_name)
         log(f"Создана книга {book_name}; лист {sheet_name}: 3 столбца")
     return created
