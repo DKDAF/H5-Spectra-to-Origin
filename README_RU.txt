@@ -1,58 +1,38 @@
 H5 SPECTRA -> ORIGIN 2024
 
-ВАЖНО
-Программа основана на предоставленном исходнике первой рабочей версии.
-Сохранены обращения к Origin:
-- win32com.client.Dispatch("Origin.ApplicationSI")
-- origin.CreatePage(...)
-- origin.LT_execute(...)
-- origin.PutWorksheet(book_name, vector, 0, column)
+Версия основана на предоставленном пользователем исходнике первой программы.
+Сохранены Dispatch("Origin.ApplicationSI"), CreatePage и PutWorksheet.
+LT_execute не используется. Для создания/переименования листов используется
+COM-метод Execute с командами LabTalk.
 
-Автоматическое построение графиков отключено.
+ДАННЫЕ
+Для каждого H5:
+  A — Energy
+  B — TEY Current
+  C — TFY Total counts
 
-ИЗВЛЕКАЕМЫЕ ДАННЫЕ
-Из каждого HDF5:
-  entry/tey_sample_data/energy       -> Energy (X)
-  entry/tey_sample_data/Current      -> TEY Current (Y)
-  entry/tfy_sample_data/energy       -> проверка совпадения Energy
-  entry/tfy_sample_data/Total counts -> TFY Total counts (Y)
+Поддерживаются исходные узлы entry/tey_sample_data и entry/tfy_sample_data,
+а также текущая структура:
+  entry/instrument/monochromator/actual_excitation_energy
+  entry/instrument/tey_sample_picoampermeter/tey_sample
+  entry/instrument/tfy_ketek_detector/tfy_total_counts
 
 РЕЖИМЫ
-1) Одна книга Origin:
-   - создаётся одна книга H5_Spectra_All;
-   - каждый H5 помещается на отдельный новый Sheet;
-   - на каждом Sheet ровно три столбца:
-     A = Energy, B = TEY Current, C = TFY Total counts.
+1. Одна книга Origin: каждый H5 — отдельный лист, три колонки на листе.
+   Имя листа формируется из имени исходного файла (Origin-совместимый вариант).
+2. Отдельный проект Origin на каждый H5: три колонки, сохранение в выбранную
+   папку под исходным именем файла с расширением .opju. Существующие файлы
+   не перезаписываются: добавляется суффикс _2, _3 и т.д.
 
-2) Отдельная книга для каждого H5:
-   - для каждого файла создаётся новая книга Origin;
-   - в книге один лист и три столбца A/B/C;
-   - книга сохраняется в выбранную папку как <имя исходного H5>.ogwu.
-   - существующие файлы с тем же именем заменяются только после того,
-     как Origin успешно создал временный файл.
+Графики автоматически не строятся.
 
-ГРАФИКИ
-Не создаются автоматически.
+СБОРКА EXE
+На Windows 11 x64 с Python 3.11 запустить build_exe.bat.
+Готовый EXE: dist\H5_Spectra_to_Origin.exe
 
-СБОРКА EXE (Windows)
-Вариант A — локально:
-1. Установите 64-разрядный Python 3.11.
-2. Установите Origin 2024 с зарегистрированным COM Automation Server.
-3. Распакуйте файлы в одну папку.
-4. Запустите build_exe.bat.
-5. EXE появится в dist\H5_Spectra_to_Origin.exe.
-
-Вариант B — GitHub Actions:
-Используйте файл .github/workflows/build-windows.yml.
-Загрузите h5_to_origin.py, requirements.txt и workflow в репозиторий,
-затем запустите workflow или отправьте commit в ветку main.
-Скачайте артефакт H5_Spectra_to_Origin-Windows.
-
-ПРИМЕЧАНИЯ
-- В режиме 1 имя листа формируется из имени H5-файла. Из-за ограничений Origin
-  недопустимые символы заменяются на подчёркивания, длина имени ограничивается 32 знаками.
-- В режиме 2 отдельные книги сохраняются в формате Origin Workbook .ogwu.
-- Если TEY Energy и TFY Energy не совпадают, файл пропускается.
-- COM-вызовы и LabTalk оставлены в стиле исходной рабочей версии, но новая
-  логика создания листов и сохранения отдельных книг требует проверки на
-  установленном OriginPro 2024.
+ВАЖНО
+Новая версия проверена на синтаксис Python, но COM-операции создания листов
+и сохранения OPJU нужно проверить на установленном OriginPro 2024.
+Для первого теста используйте копию папки с 2 H5-файлами.
+Режим импорта начинает новый проект Origin, поэтому перед запуском сохраните
+открытый вручную проект, если в нём есть несохранённые изменения.
