@@ -132,41 +132,59 @@ def write_three_columns(origin, worksheet_full_name, energy, tey, tfy):
 
 
 def transfer_many_sheets(origin, files_data, book_title, log):
-    """First mode: one Origin project, one workbook per H5, no graphs.
+    """First mode: one workbook, one new worksheet per H5 file; no graphs."""
+    if not files_data:
+        return None
 
-    Reuses the original working transfer pattern: CreatePage + PutWorksheet
-    with the workbook name and one-dimensional arrays. Each new workbook's
-    default first worksheet is renamed to the H5 filename.
-    """
-    created = []
-    for path, energy, tey, tfy in files_data:
-        book_name = origin.CreatePage(2, clean_book_name(path.stem), "origin")
-        if not book_name:
-            raise RuntimeError(f"Не удалось создать книгу для {path.name}")
+    # Create exactly one workbook for the whole batch.
+    book_name = origin.CreatePage(2, clean_book_name(book_title), "origin")
+    if not book_name:
+        raise RuntimeError("Не удалось создать общую книгу Origin.")
 
-        sheet_name = clean_sheet_name(path.stem)
+    used_sheet_names = set()
 
-        # Rename Sheet1 through the COM Execute method. If renaming fails,
-        # continue importing the data instead of aborting this mode.
-        try:
-            execute_labtalk(
-                origin,
-                f'win -a {book_name}; wks.name$="{lt_quote(sheet_name)}";'
+    def unique_sheet_name(filename_stem):
+        base = clean_sheet_name(filename_stem)
+        candidate = base
+        number = 2
+        while candidate.casefold() in used_sheet_names:
+            suffix = f"_{number}"
+            candidate = base[:31 - len(suffix)] + suffix
+            number += 1
+        used_sheet_names.add(candidate.casefold())
+        return candidate
+
+    for index, (path, energy, tey, tfy) in enumerate(files_data):
+        sheet_name = unique_sheet_name(path.stem)
+        quoted_name = lt_quote(sheet_name)
+
+        # The user's working COM connection and PutWorksheet method are kept.
+        # Execute is used only for worksheet management; LT_execute is not used.
+        if index == 0:
+            command = (
+                f'win -a {book_name}; page.active=1; '
+                f'wks.name$="{quoted_name}";'
             )
-            log(f"Лист переименован: {sheet_name}")
-        except Exception as rename_error:
-            log(f"ПРЕДУПРЕЖДЕНИЕ: не удалось переименовать Sheet1 в {sheet_name}: {rename_error}")
+        else:
+            command = (
+                f'win -a {book_name}; '
+                f'newsheet name:="{quoted_name}" cols:=3 active:=1 use:=0;'
+            )
 
-        # Same working pattern as the source's second radio mode:
-        # CreatePage + PutWorksheet(book_name, 1D vector, row=0, column).
-        # Exactly three columns. No graphs or additional LabTalk operations.
+        execute_labtalk(origin, command)
+
+        # PutWorksheet receives the workbook name, exactly as in the working
+        # second mode, and writes into the active worksheet's A/B/C columns.
         put_column(origin, book_name, energy, 0)
         put_column(origin, book_name, tey, 1)
         put_column(origin, book_name, tfy, 2)
-        created.append(book_name)
-        log(f"Создана книга {book_name}; лист {sheet_name}: 3 столбца")
-    return created
 
+        log(
+            f"OK  {path.name}: записано в [{book_name}]{sheet_name}, "
+            f"3 колонки, {len(energy)} точек"
+        )
+
+    return book_name
 
 def transfer_separate_projects(origin, files_data, output_folder, log):
     """One fresh Origin project per H5 file, saved as an OPJU project."""
