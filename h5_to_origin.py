@@ -131,6 +131,35 @@ def write_three_columns(origin, worksheet_full_name, energy, tey, tfy):
     put_column(origin, worksheet_full_name, tfy, 2)
 
 
+def create_spectrum_graphs(origin, book_name, sheet_name, file_stem, log):
+    """Create independent TEY (A-B) and FY (A-C) line graphs.
+
+    This is deliberately separate from data transfer: it only reads the
+    worksheet columns after the existing PutWorksheet calls have completed.
+    """
+    safe_sheet = lt_quote(sheet_name)
+    safe_title = lt_quote(file_stem)
+    graph_specs = [
+        (2, "TEY", "TEY Current (A)"),
+        (3, "FY", "TFY Total counts"),
+    ]
+    for y_col, signal_name, y_title in graph_specs:
+        command = (
+            f'plotxy iy:=[{book_name}]"{safe_sheet}"!(1,{y_col}) plot:=200; '
+            f'page.title=1; '
+            f'page.label$="{safe_title} - {signal_name}"; '
+            f'legend.text$="\\l(1) {signal_name}"; '
+            f'xb.text$="Energy (eV)"; '
+            f'yl.text$="{lt_quote(y_title)}";'
+        )
+        try:
+            execute_labtalk(origin, command)
+            log(f"ГРАФИК {signal_name}: {file_stem}")
+        except Exception as exc:
+            # Keep already-imported data intact if a graph command fails.
+            log(f"ПРЕДУПРЕЖДЕНИЕ: не удалось построить {signal_name} для {file_stem}: {exc}")
+
+
 def transfer_many_sheets(origin, files_data, book_title, log):
     """First mode: one workbook, one new worksheet per H5 file; no graphs."""
     if not files_data:
@@ -179,6 +208,9 @@ def transfer_many_sheets(origin, files_data, book_title, log):
         put_column(origin, book_name, tey, 1)
         put_column(origin, book_name, tfy, 2)
 
+        # Charts are added only after the unchanged three-column import.
+        create_spectrum_graphs(origin, book_name, sheet_name, path.stem, log)
+
         log(
             f"OK  {path.name}: записано в [{book_name}]{sheet_name}, "
             f"3 колонки, {len(energy)} точек"
@@ -200,6 +232,7 @@ def transfer_separate_projects(origin, files_data, output_folder, log):
         if not book_name:
             raise RuntimeError(f"Не удалось создать книгу для {path.name}")
         write_three_columns(origin, book_name, energy, tey, tfy)
+        create_spectrum_graphs(origin, book_name, "Sheet1", path.stem, log)
 
         target = output_folder / (path.stem + ".opju")
         if target.exists():
@@ -236,7 +269,7 @@ class App(tk.Tk):
         root.pack(fill="both", expand=True)
         ttk.Label(root, text=APP_TITLE, font=("Segoe UI", 18, "bold")).pack(anchor="w")
         ttk.Label(
-            root, text="Импорт TEY / TFY без автоматического построения графиков",
+            root, text="Импорт TEY / TFY с автоматическим построением двух отдельных графиков",
             foreground="#555"
         ).pack(anchor="w", pady=(2, 14))
 
@@ -249,7 +282,7 @@ class App(tk.Tk):
         ttk.Label(root, text="Режим импорта:", font=("Segoe UI", 10, "bold")).pack(anchor="w")
         ttk.Radiobutton(
             root,
-            text="Один проект Origin — отдельная книга для каждого H5 (3 колонки, без графиков)",
+            text="Один проект Origin — отдельный Sheet для каждого H5 (3 колонки + 2 графика)",
             variable=self.mode, value="one"
         ).pack(anchor="w", pady=4)
         ttk.Radiobutton(
@@ -269,7 +302,7 @@ class App(tk.Tk):
         ttk.Label(
             root,
             text="A — Energy (X)    B — TEY Current    C — TFY Total counts\n"
-                 "Графики автоматически не создаются.",
+                 "Для каждого файла создаются отдельные графики TEY (A–B) и FY (A–C).",
             justify="left"
         ).pack(anchor="w", pady=(4, 10))
 
