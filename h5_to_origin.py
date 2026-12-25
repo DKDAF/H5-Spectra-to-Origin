@@ -132,32 +132,46 @@ def write_three_columns(origin, worksheet_full_name, energy, tey, tfy):
 
 
 def create_spectrum_graphs(origin, book_name, sheet_name, file_stem, log):
-    """Create independent TEY (A-B) and FY (A-C) line graphs.
+    """Create two separate graph pages: one TEY plot and one FY plot.
 
-    This is deliberately separate from data transfer: it only reads the
-    worksheet columns after the existing PutWorksheet calls have completed.
+    Data import is deliberately untouched. Each graph gets its own Origin
+    graph page before plotxy is called, so the two curves cannot overlap.
     """
     safe_sheet = lt_quote(sheet_name)
     safe_title = lt_quote(file_stem)
     graph_specs = [
-        (2, "TEY", "TEY Current (A)"),
-        (3, "FY", "TFY Total counts"),
+        ("TEY", 2, "TEY Current (A)"),
+        ("FY", 3, "TFY Total counts"),
     ]
-    for y_col, signal_name, y_title in graph_specs:
-        command = (
-            f'plotxy iy:=[{book_name}]"{safe_sheet}"!(1,{y_col}) plot:=200; '
-            f'page.title=1; '
-            f'page.label$="{safe_title} - {signal_name}"; '
-            f'legend.text$="\\l(1) {signal_name}"; '
-            f'xb.text$="Energy (eV)"; '
-            f'yl.text$="{lt_quote(y_title)}";'
-        )
+
+    for signal_name, y_col, y_title in graph_specs:
+        # Create a fresh graph page for this one spectrum.
+        graph_page_name = clean_book_name(f"{file_stem}_{signal_name}")
         try:
+            graph_page = origin.CreatePage(3, graph_page_name, "line")
+            if not graph_page:
+                raise RuntimeError(
+                    f"Origin не создал отдельное графическое окно {graph_page_name}"
+                )
+
+            # The newly created graph page is active. Plot only one Y column
+            # against Energy (column A) into this page.
+            command = (
+                f'win -a {graph_page}; '
+                f'plotxy iy:=[{book_name}]"{safe_sheet}"!(1,{y_col}) plot:=200; '
+                f'page.label$="{safe_title} - {signal_name}"; '
+                f'legend.text$="\\l(1) {signal_name}"; '
+                f'xb.text$="Energy (eV)"; '
+                f'yl.text$="{lt_quote(y_title)}";'
+            )
             execute_labtalk(origin, command)
-            log(f"ГРАФИК {signal_name}: {file_stem}")
+            log(f"ГРАФИК {signal_name}: {file_stem} — отдельное окно {graph_page}")
         except Exception as exc:
-            # Keep already-imported data intact if a graph command fails.
-            log(f"ПРЕДУПРЕЖДЕНИЕ: не удалось построить {signal_name} для {file_stem}: {exc}")
+            # Preserve the successfully imported data if graph creation fails.
+            log(
+                f"ПРЕДУПРЕЖДЕНИЕ: не удалось построить отдельный "
+                f"{signal_name}-график для {file_stem}: {exc}"
+            )
 
 
 def transfer_many_sheets(origin, files_data, book_title, log):
